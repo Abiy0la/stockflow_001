@@ -2,6 +2,7 @@ import asyncio
 import uuid
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import ProgrammingError
 
 from app.database.connection import AsyncSessionLocal, set_tx_scope
 from app.services.sales_service import InsufficientStockError, checkout_sale
@@ -17,6 +18,20 @@ from app.services.transfer_service import (
 @pytest.mark.asyncio
 async def test_rls_branch_isolation_and_append_only():
     async with AsyncSessionLocal() as db:
+        async with db.begin():
+            await set_tx_scope(db, role_code = "OWNER", branch_id = None)
+            with pytest.raises(ProgrammingError, match = "permission denied"):
+                await db.execute(
+                    text("UPDATE stock_movements SET notes = 'tamper-test' WHERE id = 1")
+                )
+
+        async with db.begin():
+            await set_tx_scope(db, role_code = "OWNER", branch_id = None)
+            with pytest.raises(ProgrammingError, match = "permission denied"):
+                await db.execute(
+                    text("DELETE FROM stock_movements WHERE id = 1")
+                )
+                
         async with db.begin():
             await set_tx_scope(db, role_code="CASHIER", branch_id=1)
             rows_b1 = (await db.execute(text("SELECT branch_id FROM inventories"))).mappings().all()
